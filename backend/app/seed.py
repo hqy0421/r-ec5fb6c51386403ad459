@@ -57,6 +57,16 @@ MONITORS = [
         "interval_seconds": 60,
         "degraded_ms": 1500,
     },
+    {
+        # HTTP 200 every time, but the edge fallback page means the real
+        # application is gone. A status-only probe would call this healthy;
+        # the content rule opens a content-category incident instead.
+        "name": "Edge fallback (200 page)",
+        "path": "/demo/degraded-page",
+        "interval_seconds": 60,
+        "degraded_ms": 1500,
+        "content_condition": {"match": "contains", "text": "Service is healthy"},
+    },
 ]
 
 
@@ -95,6 +105,7 @@ async def seed(reset: bool) -> int:
                 expected_status=200,
                 failure_threshold=settings.default_failure_threshold,
                 degraded_ms=spec["degraded_ms"],
+                content_condition=spec.get("content_condition"),
                 status=MonitorStatus.PENDING,
                 next_check_at=utcnow(),
             )
@@ -145,6 +156,7 @@ async def seed(reset: bool) -> int:
                             timeout_seconds=float(fresh.timeout_seconds),
                             expected_status=fresh.expected_status,
                             degraded_ms=fresh.degraded_ms,
+                            content_condition=fresh.content_condition,
                         )
                     )
                     incident_engine.record_check(db, fresh, result)

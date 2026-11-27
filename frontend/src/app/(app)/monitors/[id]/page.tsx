@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { useAsync } from "@/hooks/use-async";
 import { PageHeader } from "@/components/dashboard/shell";
 import { ResponseChart, Sparkline } from "@/components/dashboard/charts";
+import { ContentRuleEditor } from "@/components/dashboard/content-rule-editor";
 import { IncidentTimeline } from "@/components/dashboard/incident-timeline";
 import {
   Button,
@@ -18,7 +19,15 @@ import {
   Spinner,
   StatusBadge,
 } from "@/components/ui";
-import { absoluteTime, clockTime, formatDuration, formatMs, formatUptime, relativeTime } from "@/lib/utils";
+import {
+  absoluteTime,
+  clockTime,
+  failureCategoryLabel,
+  formatDuration,
+  formatMs,
+  formatUptime,
+  relativeTime,
+} from "@/lib/utils";
 
 export default function MonitorDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -38,7 +47,6 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
   if (!monitor.data) return null;
 
   const detail = monitor.data;
-
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -59,9 +67,10 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
     setLastRun("Checking…");
     try {
       const result = await api.runCheck(monitorId);
+      const category = failureCategoryLabel(result.failure_category);
       setLastRun(
         result.error
-          ? `${result.outcome.toUpperCase()} — ${result.error}`
+          ? `${result.outcome.toUpperCase()}${category ? ` · ${category}` : ""} — ${result.error}`
           : `${result.status_code} OK · ${formatMs(result.response_ms)}`,
       );
       monitor.reload();
@@ -168,6 +177,7 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
                   <tr className="text-[11px] uppercase tracking-wide text-[var(--color-ink-subtle)]">
                     <th className="px-5 py-2.5 font-medium">Time</th>
                     <th className="px-5 py-2.5 font-medium">Outcome</th>
+                    <th className="px-5 py-2.5 font-medium">Category</th>
                     <th className="px-5 py-2.5 font-medium">Status</th>
                     <th className="px-5 py-2.5 text-right font-medium">Response</th>
                   </tr>
@@ -181,6 +191,9 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
                       </td>
                       <td className="px-5 py-2">
                         <StatusBadge status={check.outcome === "up" ? "operational" : check.outcome === "degraded" ? "degraded" : "down"} />
+                      </td>
+                      <td className="px-5 py-2 text-[11px] text-[var(--color-ink-muted)]">
+                        {failureCategoryLabel(check.failure_category) ?? "—"}
                       </td>
                       <td className="px-5 py-2 font-mono text-[11px] text-[var(--color-ink-muted)]">
                         {check.status_code ?? check.error ?? "—"}
@@ -206,6 +219,11 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
             <Row label="Expected status">{detail.expected_status}</Row>
             <Row label="Failure threshold">{detail.failure_threshold} checks</Row>
             <Row label="Degraded above">{detail.degraded_ms} ms</Row>
+            <Row label="Content rule">
+              {detail.content_condition
+                ? `${detail.content_condition.match === "contains" ? "contains" : "does not contain"} “${detail.content_condition.text}”`
+                : "status only"}
+            </Row>
             <Row label="Created">{absoluteTime(detail.created_at)}</Row>
             <div className="pt-2">
               <p className="mb-1.5 text-[11px] uppercase tracking-wide text-[var(--color-ink-subtle)]">
@@ -213,6 +231,7 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
               </p>
               <Sparkline values={detail.sparkline} />
             </div>
+            <ContentRuleEditor monitor={detail} onSaved={() => monitor.reload()} />
           </CardBody>
         </Card>
       </div>
@@ -226,6 +245,11 @@ export default function MonitorDetailPage({ params }: { params: Promise<{ id: st
                 <div className="flex flex-wrap items-center gap-3 px-5 py-3">
                   <StatusBadge status={incident.status === "open" ? "down" : "operational"} />
                   <span className="min-w-0 flex-1 truncate text-sm">{incident.reason}</span>
+                  {failureCategoryLabel(incident.failure_category) ? (
+                    <span className="rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[10px] uppercase tracking-wide text-[var(--color-ink-muted)]">
+                      {failureCategoryLabel(incident.failure_category)}
+                    </span>
+                  ) : null}
                   <span className="font-mono text-[11px] text-[var(--color-ink-subtle)]">
                     {absoluteTime(incident.started_at)} · {formatDuration(incident.duration_seconds)}
                   </span>

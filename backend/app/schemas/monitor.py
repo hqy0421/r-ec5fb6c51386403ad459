@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.schemas.common import utc_iso
+from app.services.content import ContentCondition, validate_content_condition
 
 Method = Literal["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
 # Headers the client controls; letting a monitor set them breaks the request.
@@ -23,6 +24,15 @@ def _check_headers(value: dict[str, str]) -> dict[str, str]:
     return {str(k): str(v) for k, v in value.items()}
 
 
+def _check_content_condition(value: dict[str, Any] | None) -> ContentCondition | None:
+    try:
+        return validate_content_condition(value)
+    except ValueError as exc:
+        # Flatten pydantic's nested error list into one field-level message.
+        detail = exc.errors()[0]["msg"] if exc.errors() else str(exc)
+        raise ValueError(f"invalid content condition: {detail}") from exc
+
+
 class MonitorCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -35,12 +45,19 @@ class MonitorCreate(BaseModel):
     expected_status: int = Field(default=200, ge=100, le=599)
     failure_threshold: int | None = Field(default=None, ge=1, le=10)
     degraded_ms: int | None = Field(default=None, ge=50, le=60_000)
+    # Omit or send null for the historical status-only behavior.
+    content_condition: dict[str, Any] | None = Field(default=None)
     enabled: bool = True
 
     @field_validator("headers")
     @classmethod
     def _headers(cls, value: dict[str, str]) -> dict[str, str]:
         return _check_headers(value)
+
+    @field_validator("content_condition")
+    @classmethod
+    def _content(cls, value: dict[str, Any] | None) -> ContentCondition | None:
+        return _check_content_condition(value)
 
 
 class MonitorUpdate(BaseModel):
@@ -55,12 +72,19 @@ class MonitorUpdate(BaseModel):
     expected_status: int | None = Field(default=None, ge=100, le=599)
     failure_threshold: int | None = Field(default=None, ge=1, le=10)
     degraded_ms: int | None = Field(default=None, ge=50, le=60_000)
+    # Null explicitly removes the rule and restores status-only checks.
+    content_condition: dict[str, Any] | None = Field(default=None)
     enabled: bool | None = None
 
     @field_validator("headers")
     @classmethod
     def _headers(cls, value: dict[str, str] | None) -> dict[str, str] | None:
         return _check_headers(value) if value is not None else None
+
+    @field_validator("content_condition")
+    @classmethod
+    def _content(cls, value: dict[str, Any] | None) -> ContentCondition | None:
+        return _check_content_condition(value)
 
 
 class MonitorOut(BaseModel):
@@ -76,6 +100,7 @@ class MonitorOut(BaseModel):
     expected_status: int
     failure_threshold: int
     degraded_ms: int
+    content_condition: dict[str, Any] | None
     enabled: bool
     status: str
     consecutive_failures: int

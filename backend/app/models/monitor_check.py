@@ -21,6 +21,21 @@ class CheckOutcome(StrEnum):
     DOWN = "down"            # wrong status, timeout, DNS or connection error
 
 
+class FailureCategory(StrEnum):
+    """Why a probe failed, so incidents and alerts can tell connectivity
+    problems apart from business-response problems.
+
+    ``unverified`` is not a failure of the target: the response could not be
+    checked within the read cap or timeout, so no verdict was possible.
+    """
+
+    CONNECTION = "connection"  # DNS, TLS, refused/reset — never reached the app
+    TIMEOUT = "timeout"        # connected, but no complete answer in time
+    STATUS = "status"          # reachable and answered, but with the wrong status
+    CONTENT = "content"        # right status, wrong body for the content rule
+    UNVERIFIED = "unverified"  # no verdict possible: read cap hit, or an engine error
+
+
 class MonitorCheck(Base):
     __tablename__ = "monitor_checks"
     __table_args__ = (
@@ -36,6 +51,8 @@ class MonitorCheck(Base):
     )
 
     outcome: Mapped[str] = mapped_column(String(16))
+    # Null for passing checks; one of FailureCategory for failing ones.
+    failure_category: Mapped[str | None] = mapped_column(String(16), default=None, index=True)
     status_code: Mapped[int | None] = mapped_column(Integer, default=None)
     response_ms: Mapped[int | None] = mapped_column(Integer, default=None)
     error: Mapped[str | None] = mapped_column(String(255), default=None)

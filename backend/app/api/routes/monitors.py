@@ -90,6 +90,7 @@ def create_monitor(
         expected_status=payload.expected_status,
         failure_threshold=payload.failure_threshold or settings.default_failure_threshold,
         degraded_ms=payload.degraded_ms or settings.default_degraded_ms,
+        content_condition=payload.content_condition,
         enabled=payload.enabled,
         status=MonitorStatus.PENDING if payload.enabled else MonitorStatus.PAUSED,
         next_check_at=utcnow(),
@@ -135,7 +136,9 @@ def update_monitor(
         else:
             scheduler_service.pause(db, monitor)
     for field, value in changes.items():
-        if value is not None:
+        # content_condition may legitimately be null (remove the rule); other
+        # nullable fields keep the existing "skip unset" convention.
+        if value is not None or field == "content_condition":
             setattr(monitor, field, value)
 
     db.commit()
@@ -165,6 +168,7 @@ async def run_check_now(
     db.refresh(monitor)
     return ManualCheckResult(
         outcome=check.outcome,
+        failure_category=check.failure_category,
         status_code=check.status_code,
         response_ms=check.response_ms,
         error=check.error,

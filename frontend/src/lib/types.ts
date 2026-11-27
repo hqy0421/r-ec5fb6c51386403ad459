@@ -10,6 +10,15 @@ export interface User {
 
 export type MonitorState = "operational" | "degraded" | "down" | "paused" | "pending";
 
+/** Mirrors the backend FailureCategory enum. */
+export type FailureCategory = "connection" | "timeout" | "status" | "content" | "unverified";
+
+/** Optional body expectation; null means status-only checks. */
+export interface ContentCondition {
+  match: "contains" | "absent";
+  text: string;
+}
+
 export interface Monitor {
   id: number;
   name: string;
@@ -21,6 +30,7 @@ export interface Monitor {
   expected_status: number;
   failure_threshold: number;
   degraded_ms: number;
+  content_condition: ContentCondition | null;
   enabled: boolean;
   status: MonitorState;
   consecutive_failures: number;
@@ -52,6 +62,7 @@ export interface Check {
   id: number;
   monitor_id: number;
   outcome: "up" | "degraded" | "down";
+  failure_category: FailureCategory | null;
   status_code: number | null;
   response_ms: number | null;
   error: string | null;
@@ -79,6 +90,7 @@ export interface Incident {
   monitor_url: string | null;
   status: "open" | "resolved";
   reason: string;
+  failure_category: FailureCategory | null;
   failure_count: number;
   started_at: string;
   resolved_at: string | null;
@@ -96,6 +108,7 @@ export interface IncidentPage {
 
 export interface ManualCheckResult {
   outcome: string;
+  failure_category: FailureCategory | null;
   status_code: number | null;
   response_ms: number | null;
   error: string | null;
@@ -143,6 +156,7 @@ export interface PublicStatusPage {
     service: string;
     status: string;
     reason: string;
+    failure_category: FailureCategory | null;
     started_at: string;
     resolved_at: string | null;
     duration_seconds: number | null;

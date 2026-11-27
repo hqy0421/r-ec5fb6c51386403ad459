@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, API_BASE } from "@/lib/api";
+import type { ContentCondition } from "@/lib/types";
 import { Button, CardBody, ErrorNote, Field, Input, Select } from "@/components/ui";
 
 const PRESETS = [
@@ -9,6 +10,7 @@ const PRESETS = [
   { label: "Demo · slow", path: "/demo/slow?seconds=1.8" },
   { label: "Demo · failing", path: "/demo/error" },
   { label: "Demo · flaky", path: "/demo/flaky" },
+  { label: "Demo · 200 fallback page", path: "/demo/degraded-page" },
 ];
 
 /** Creating a monitor is four fields; the rest have sensible defaults. */
@@ -19,6 +21,11 @@ export function MonitorForm({ onCreated, onCancel }: { onCreated: () => void; on
   const [interval, setInterval] = useState(60);
   const [expected, setExpected] = useState(200);
   const [timeout, setTimeoutSeconds] = useState(10);
+  // Content expectations are opt-in: a new monitor behaves status-only until
+  // the rule is switched on.
+  const [contentEnabled, setContentEnabled] = useState(false);
+  const [contentMatch, setContentMatch] = useState<ContentCondition["match"]>("contains");
+  const [contentText, setContentText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -34,6 +41,10 @@ export function MonitorForm({ onCreated, onCancel }: { onCreated: () => void; on
         interval_seconds: interval,
         expected_status: expected,
         timeout_seconds: timeout,
+        content_condition:
+          contentEnabled && contentText.trim()
+            ? { match: contentMatch, text: contentText.trim() }
+            : null,
       });
       onCreated();
     } catch (err) {
@@ -107,6 +118,76 @@ export function MonitorForm({ onCreated, onCancel }: { onCreated: () => void; on
               onChange={(event) => setTimeoutSeconds(Number(event.target.value))}
             />
           </Field>
+        </div>
+
+        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)]/40 p-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium text-[var(--color-ink)]">Content expectation</p>
+              <p className="mt-0.5 text-[11px] text-[var(--color-ink-subtle)]">
+                Off by default. When on, a check passes only if both the HTTP status and the
+                response body match. The body is read up to 64 KiB; larger responses that
+                cannot be verified are reported as “content unverified”.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={contentEnabled}
+              aria-label="Enable content expectation"
+              onClick={() => setContentEnabled((value) => !value)}
+              className={
+                "relative h-5 w-9 shrink-0 rounded-full transition-colors " +
+                (contentEnabled
+                  ? "bg-[var(--color-accent)]"
+                  : "bg-[var(--color-border-strong)]")
+              }
+            >
+              <span
+                className={
+                  "absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform " +
+                  (contentEnabled ? "translate-x-4" : "translate-x-0")
+                }
+              />
+            </button>
+          </div>
+
+          {contentEnabled ? (
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <Field label="Match" htmlFor="monitor-content-match">
+                <Select
+                  id="monitor-content-match"
+                  value={contentMatch}
+                  onChange={(event) =>
+                    setContentMatch(event.target.value as ContentCondition["match"])
+                  }
+                >
+                  <option value="contains">Body contains</option>
+                  <option value="absent">Body does not contain</option>
+                </Select>
+              </Field>
+              <div className="sm:col-span-2">
+                <Field
+                  label="Text"
+                  htmlFor="monitor-content-text"
+                  hint="Plain substring, matched case-sensitively against the first 64 KiB of the body."
+                >
+                  <Input
+                    id="monitor-content-text"
+                    value={contentText}
+                    onChange={(event) => setContentText(event.target.value)}
+                    placeholder={
+                      contentMatch === "contains"
+                        ? "e.g. Service is healthy"
+                        : "e.g. maintenance"
+                    }
+                    maxLength={2048}
+                    required
+                  />
+                </Field>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-4">

@@ -21,7 +21,7 @@ from app.core.security import decrypt_secret
 from app.db.base import utcnow
 from app.models import ChannelType, Incident, Monitor, NotificationChannel
 from app.services.http_client import get_client
-from app.services.incidents import format_duration
+from app.services.incidents import category_label, format_duration
 
 logger = logging.getLogger("pulsewatch.notifications")
 
@@ -70,6 +70,7 @@ def build_alert(monitor: Monitor, incident: Incident, *, recovered: bool) -> Ale
         body=(
             f"**Monitor:** {monitor.name}\n"
             f"**URL:** {monitor.url}\n"
+            f"**Failure category:** {category_label(incident.failure_category)}\n"
             f"**Reason:** {incident.reason}\n"
             f"**Failed checks:** {incident.failure_count}\n"
             f"**Detected:** {started_at.isoformat()}"
@@ -78,6 +79,8 @@ def build_alert(monitor: Monitor, incident: Incident, *, recovered: bool) -> Ale
             "event": "monitor.down",
             "monitor": {"id": monitor.id, "name": monitor.name, "url": monitor.url},
             "incident_id": incident.id,
+            # Machine-readable category; null only for legacy incidents.
+            "failure_category": incident.failure_category,
             "reason": incident.reason,
             "failure_count": incident.failure_count,
         },

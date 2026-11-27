@@ -1,9 +1,11 @@
 """Endpoints that behave predictably, so a demo does not depend on the internet.
 
 ``/demo/healthy`` always answers 200 quickly, ``/demo/slow`` takes long enough
-to trip the degraded threshold, ``/demo/error`` returns 500, and
-``/demo/flaky`` fails roughly a third of the time. They are exempt from the
-SSRF guard by identity (see ``app.core.net``), so demos work with the guard on.
+to trip the degraded threshold, ``/demo/error`` returns 500, ``/demo/flaky``
+fails roughly a third of the time, and ``/demo/degraded-page`` answers 200
+with a fallback body so a content expectation has something to catch. They are
+exempt from the SSRF guard by identity (see ``app.core.net``), so demos work
+with the guard on.
 """
 
 from __future__ import annotations
@@ -40,6 +42,25 @@ async def flaky() -> JSONResponse:
             {"error": {"code": "demo_flaky", "message": "Simulated flake"}}, 503
         )
     return JSONResponse({"status": "ok"}, 200)
+
+
+@router.get("/degraded-page", summary="Always 200, but a fallback page")
+async def degraded_page() -> JSONResponse:
+    """HTTP 200 behind which the real service is gone.
+
+    A status-only probe reports this as healthy; a monitor with a content rule
+    ("absent: degraded notice", or "contains: Service is healthy") catches it.
+    """
+    return JSONResponse(
+        {
+            "status": "degraded",
+            "notice": (
+                "Service is temporarily unavailable. This fallback page is served "
+                "by the edge while the origin is restarting."
+            ),
+        },
+        200,
+    )
 
 
 @router.get("/timeout", summary="Never answers in time")

@@ -63,9 +63,17 @@ SSRF guard on a service whose whole job is making requests on someone else's beh
 
 - **Monitors** — name, URL, method, interval, expected status, timeout, optional custom
   headers, per-monitor failure threshold and degraded-latency limit, pause and resume.
+- **Content expectations** — an optional body rule (`contains` / `absent` a substring) for
+  catching a healthy HTTP status served by a degraded fallback page. With a rule enabled a
+  check passes only when **both** the status and the body match; without one, checks keep the
+  status-only behavior. Bodies are read up to 64 KiB inside the existing timeout, and a
+  response that cannot be verified within that cap is reported as *content unverified*, never
+  guessed.
 - **Async check engine** — one shared `httpx.AsyncClient` with connection pooling; checks
-  are classified as `up`, `degraded` (slow) or `down` (wrong status, timeout, DNS, TLS,
-  connection error) with a human-readable reason.
+  are classified as `up`, `degraded` (slow) or `down`, and every failure carries a
+  `failure_category` distinguishing connectivity (`connection`, `timeout`) from
+  business-response errors (`status`, `content`) plus `unverified`, each with a
+  human-readable reason.
 - **Scheduler** — a single asyncio task with atomic claiming, bounded concurrency and
   jitter; resumes exactly where it stopped after a restart.
 - **Incidents** — opened after N consecutive failures, extended rather than duplicated,
@@ -79,7 +87,9 @@ SSRF guard on a service whose whole job is making requests on someone else's beh
   or configuration.
 - **Run check now** — the same engine as the scheduler, on demand, with the real result.
 - **Demo targets** — `/demo/healthy`, `/demo/slow`, `/demo/error`, `/demo/flaky`,
-  `/demo/timeout` make demonstrations predictable without depending on the internet.
+  `/demo/degraded-page` (always 200, but a fallback page — invisible to a status-only probe,
+  caught by a content rule) and `/demo/timeout` make demonstrations predictable without
+  depending on the internet.
 
 ---
 
@@ -98,8 +108,8 @@ flowchart TD
     SCHED -->|"claim due monitors"| DB
     SCHED --> ENGINE
     ENGINE -->|"HTTP request"| EXT["External website / API"]
-    EXT -->|"status · latency · error"| ENGINE
-    ENGINE -->|"check result"| INC
+    EXT -->|"status · latency · bounded body · error"| ENGINE
+    ENGINE -->|"check result + failure category"| INC
     INC -->|"store check · update state"| DB[("Database<br/>monitors · checks · incidents")]
     INC -->|"opened / resolved"| NOTIFY
     NOTIFY --> CHANNELS["Discord · Telegram · Webhook"]
@@ -129,9 +139,9 @@ sequenceDiagram
 
     S->>DB: SELECT due monitors, push next_check_at forward (one transaction)
     S->>W: start a worker per claimed monitor
-    W->>T: request (shared client, bounded timeout)
-    T-->>W: status · latency · or error
-    W->>I: classify: up / degraded / down
+    W->>T: request (shared client, bounded timeout, 64 KiB read cap)
+    T-->>W: status · latency · body prefix · or error
+    W->>I: classify: up / degraded / down + failure category
     I->>DB: store check, update monitor state
     alt failures reached threshold
         I->>DB: open incident (once)
@@ -168,15 +178,42 @@ sent after the write, so a slow webhook delays an alert, never the next check.
 | fails, already down | +1 | `down` | same incident, timeline extended |
 | monitor paused | — | `paused` | not scheduled |
 
+Every failure records a **failure category**, so an incident and its alert say whether the
+service was unreachable or reachable but answering wrongly:
+
+| Category | Meaning |
+|---|---|
+| `connection` | DNS, TLS, refused/reset — the request never reached the application |
+| `timeout` | connected, but no complete response within the monitor's timeout |
+| `status` | reachable, but the HTTP status was not the expected one |
+| `content` | right status, but the body violated the content expectation |
+| `unverified` | the 64 KiB read cap (or timeout) stopped the content check — no verdict, not a guess |
+
 The threshold (default 3, configurable per monitor and globally) is what keeps a single
-dropped packet from paging anyone at 3 am. An incident stores its reason, failure count,
-start, resolution, duration, and a bounded timeline:
+dropped packet from paging anyone at 3 am. An incident stores its category, reason, failure
+count, start, resolution, duration, and a bounded timeline. The reason and timeline only ever
+contain the category and a sanitized summary — response bodies are never stored:
 
 ```
-07:51:00  Auth service is unavailable after 3 consecutive failed checks (Expected 200, got 503)
+07:51:00  Edge fallback is unavailable after 3 consecutive failed checks (Content check failed: expected text not found in response body)
 07:51:00  Alert sent — Ops webhook: delivered (200)
 07:51:55  Service recovered after 55s
 ```
+
+### Content expectations
+
+A monitor may define one body rule, `{"match": "contains" | "absent", "text": "..."}`, or
+leave it unset for the historical status-only behavior. When set, the expected status is
+checked first and the body second:
+
+* **contains** — passes when the substring appears anywhere in the read prefix;
+* **absent** — passes when the substring does not appear in a fully read body.
+
+Bodies are streamed within the same request timeout the probe already uses, and only the
+first 64 KiB is retained — the rest is discarded, never stored. If a rule cannot be decided
+within that prefix (the expected text might sit further down, or an absence cannot be
+confirmed), the check is recorded as `down` with the `unverified` category and an explicit
+message rather than being silently treated as healthy or failed.
 
 ---
 
@@ -185,11 +222,12 @@ start, resolution, duration, and a bounded timeline:
 ```
 🔴 Production API is DOWN
 
-Monitor:       Production API
-URL:           https://api.example.com/health
-Reason:        Timeout after 10s
-Failed checks: 3
-Detected:      2026-09-22T14:22:03Z
+Monitor:          Production API
+URL:              https://api.example.com/health
+Failure category: Content check failed
+Reason:           Content check failed: expected text not found in response body
+Failed checks:    3
+Detected:         2026-09-22T14:22:03Z
 ```
 
 ```
@@ -197,6 +235,11 @@ Detected:      2026-09-22T14:22:03Z
 
 Downtime:  3m 14s
 ```
+
+The category line is what separates a connectivity page (`Connection error`,
+`Response timeout`) from a business-response failure (`Unexpected HTTP status`,
+`Content check failed`, `Content unverified`). Alerts quote only the category and its
+sanitized summary — never response bodies.
 
 - **Discord** — incoming webhook URL (must be `https://discord.com/api/webhooks/…`).
 - **Telegram** — bot token + chat ID, sent through the Bot API.
@@ -267,9 +310,11 @@ make web    # dashboard on http://localhost:3000
 
 The seed routes checks straight into the app through httpx's ASGI transport, so it needs no
 server running. Once `make api` is up, the scheduler takes over and keeps checking the demo
-monitors: a healthy API, a slow marketing site, a checkout service that always fails, and an
-auth service that fails about a third of the time — enough to see incidents open and resolve
-on their own. The public status page is at <http://localhost:3000/status/acme>.
+monitors: a healthy API, a slow marketing site, a checkout service that always fails, an
+auth service that fails about a third of the time, and an edge fallback that answers 200
+with a degraded body (caught by its content rule) — enough to see every failure category,
+with incidents opening and resolving on their own. The public status page is at
+<http://localhost:3000/status/acme>.
 
 ---
 
@@ -279,11 +324,15 @@ on their own. The public status page is at <http://localhost:3000/status/acme>.
 make test
 ```
 
-32 tests. Checks are routed into the app's own `/demo` endpoints through an ASGI transport,
+58 tests. Checks are routed into the app's own `/demo` endpoints through an ASGI transport,
 so the engine runs against real HTTP responses without touching the network.
 
 - **engine**: healthy, slow (degraded), wrong status, timeout, and a private target refused
   before any request
+- **content**: `contains`/`absent` rules passing and failing, the 64 KiB cap producing an
+  explicit *unverified* verdict rather than a guess, exact-cap bodies treated as complete,
+  connectivity vs. business-response categories, rule creation/removal through the API, and
+  category-labelled incidents and alerts
 - **incidents**: threshold of 1 and 3, one incident across repeated failures, recovery with
   downtime, the failure counter reset
 - **scheduler**: claiming pushes the next check forward, paused monitors are never claimed,
@@ -303,9 +352,10 @@ so the engine runs against real HTTP responses without touching the network.
   smuggle a target in later. The `/demo` endpoints are exempt by identity, so demos never
   require turning the guard off. Production refuses to start with the guard disabled.
 - **Request limits.** Timeouts are capped server side, response bodies are read up to 64 KiB
-  and discarded, a monitor may carry at most 10 headers and cannot set `Host`,
-  `Content-Length`, `Connection` or `Transfer-Encoding`, and each account is limited to 50
-  monitors.
+  and discarded (a content rule is decided entirely within that prefix; anything that cannot
+  be verified there is reported as *unverified*), a monitor may carry at most 10 headers and
+  cannot set `Host`, `Content-Length`, `Connection` or `Transfer-Encoding`, and each account
+  is limited to 50 monitors.
 - **Credentials.** Webhook URLs and bot tokens are encrypted with Fernet (key derived from
   `SECRET_KEY` via HKDF) and returned only as a masked hint. The Telegram token is part of a
   URL, so delivery errors report the error type, never the URL.
@@ -349,13 +399,14 @@ backend/
     services/
       scheduler.py      claim · bounded workers · jitter · lifecycle
       checker.py        one request, classified; never raises
+      content.py        content-condition rule shape and bounded-prefix verdict
       incidents.py      the state machine
       notifications.py  Discord · Telegram · webhook, dry-run mode
       uptime.py         windows, series, sparklines, dashboard figures
       http_client.py    the shared AsyncClient
     seed.py       demo account with real history
     cli.py        init-db · prune-checks
-  tests/          32 tests
+  tests/          58 tests
 frontend/
   src/
     app/(app)/    overview · monitors/[id] · incidents · channels · status-pages

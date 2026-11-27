@@ -72,3 +72,17 @@ export const STATUS_COLORS: Record<string, string> = {
   paused: "var(--color-paused)",
   pending: "var(--color-ink-subtle)",
 };
+
+/** Mirrors backend CATEGORY_LABELS: why a probe failed. */
+export const FAILURE_CATEGORY_LABELS: Record<string, string> = {
+  connection: "Connection error",
+  timeout: "Response timeout",
+  status: "Unexpected HTTP status",
+  content: "Content check failed",
+  unverified: "Content unverified",
+};
+
+export function failureCategoryLabel(category: string | null | undefined): string | null {
+  if (!category) return null;
+  return FAILURE_CATEGORY_LABELS[category] ?? category;
+}

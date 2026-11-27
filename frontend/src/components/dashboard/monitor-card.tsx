@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import type { ManualCheckResult, Monitor } from "@/lib/types";
 import { Sparkline } from "@/components/dashboard/charts";
 import { Button, Card, StatusBadge } from "@/components/ui";
-import { cn, formatMs, formatUptime, relativeTime } from "@/lib/utils";
+import { cn, failureCategoryLabel, formatMs, formatUptime, relativeTime } from "@/lib/utils";
 
 /**
  * One monitor at a glance — and the "Run check now" button, which performs a
@@ -26,6 +26,7 @@ export function MonitorCard({ monitor, onChanged }: { monitor: Monitor; onChange
     } catch (error) {
       setResult({
         outcome: "down",
+        failure_category: null,
         status_code: null,
         response_ms: null,
         error: error instanceof Error ? error.message : String(error),
@@ -85,12 +86,18 @@ export function MonitorCard({ monitor, onChanged }: { monitor: Monitor; onChange
           {checking
             ? "…"
             : result
-              ? result.error ?? `${result.status_code} OK · ${formatMs(result.response_ms)}`
+              ? formatCheckResult(result)
               : monitor.last_error ?? ""}
         </p>
       </div>
     </Card>
   );
+}
+
+function formatCheckResult(result: ManualCheckResult): string {
+  if (!result.error) return `${result.status_code} OK · ${formatMs(result.response_ms)}`;
+  const category = failureCategoryLabel(result.failure_category);
+  return category ? `${category}: ${result.error}` : result.error;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

@@ -7,7 +7,7 @@ import { useAsync } from "@/hooks/use-async";
 import { PageHeader } from "@/components/dashboard/shell";
 import { IncidentTimeline } from "@/components/dashboard/incident-timeline";
 import { Button, Card, CardHeader, EmptyState, ErrorNote, Select, Spinner, StatusBadge } from "@/components/ui";
-import { absoluteTime, formatDuration, relativeTime } from "@/lib/utils";
+import { absoluteTime, failureCategoryLabel, formatDuration, relativeTime } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
 
@@ -66,6 +66,11 @@ export default function IncidentsPage() {
               >
                 <StatusBadge status={incident.status === "open" ? "down" : "operational"} live={incident.status === "open"} />
                 <span className="text-sm font-medium">{incident.monitor_name}</span>
+                {failureCategoryLabel(incident.failure_category) ? (
+                  <span className="shrink-0 rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[10px] uppercase tracking-wide text-[var(--color-ink-muted)]">
+                    {failureCategoryLabel(incident.failure_category)}
+                  </span>
+                ) : null}
                 <span className="min-w-0 flex-1 truncate text-xs text-[var(--color-ink-muted)]">
                   {incident.reason}
                 </span>

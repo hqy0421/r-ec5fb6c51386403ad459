@@ -5,7 +5,7 @@ import { fetchPublicStatus } from "@/lib/api";
 import { AutoRefresh } from "@/components/status/auto-refresh";
 import { IncidentTimeline } from "@/components/dashboard/incident-timeline";
 import { StatusDot } from "@/components/ui";
-import { absoluteTime, formatDuration, formatUptime, relativeTime, STATUS_LABELS } from "@/lib/utils";
+import { absoluteTime, failureCategoryLabel, formatDuration, formatUptime, relativeTime, STATUS_LABELS } from "@/lib/utils";
 
 /** Rendered on the server on every request: a status page must never serve a
  *  cached "all good" while something is on fire. */
@@ -138,6 +138,11 @@ export default async function StatusPage({ params }: { params: Promise<{ slug: s
                   <header className="flex flex-wrap items-center gap-3 border-b border-[var(--color-border)] px-5 py-3">
                     <StatusDot status={incident.status === "open" ? "down" : "operational"} live={incident.status === "open"} />
                     <span className="text-sm font-medium">{incident.service}</span>
+                    {failureCategoryLabel(incident.failure_category) ? (
+                      <span className="shrink-0 rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[10px] uppercase tracking-wide text-[var(--color-ink-muted)]">
+                        {failureCategoryLabel(incident.failure_category)}
+                      </span>
+                    ) : null}
                     <span className="min-w-0 flex-1 truncate text-xs text-[var(--color-ink-muted)]">
                       {incident.reason}
                     </span>

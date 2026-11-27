@@ -14,6 +14,7 @@ class CheckOut(BaseModel):
     id: int
     monitor_id: int
     outcome: str
+    failure_category: str | None
     status_code: int | None
     response_ms: int | None
     error: str | None
@@ -39,6 +40,7 @@ class IncidentOut(BaseModel):
     monitor_id: int
     status: str
     reason: str
+    failure_category: str | None
     failure_count: int
     started_at: datetime
     resolved_at: datetime | None
@@ -66,6 +68,7 @@ class ManualCheckResult(BaseModel):
     """What the "Run check now" button gets back."""
 
     outcome: str
+    failure_category: str | None
     status_code: int | None
     response_ms: int | None
     error: str | None
@@ -165,6 +168,7 @@ class PublicIncident(BaseModel):
     service: str
     status: str
     reason: str
+    failure_category: str | None
     started_at: datetime
     resolved_at: datetime | None
     duration_seconds: int | None

@@ -25,11 +25,39 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.models import Incident, IncidentStatus, Monitor, MonitorCheck, MonitorStatus
+from app.models.monitor_check import FailureCategory
 from app.services.checker import CheckResult
 
 logger = logging.getLogger("pulsewatch.incidents")
 
 MAX_TIMELINE_ENTRIES = 50
+
+# Human-readable labels used in incident reasons and alerts. Only the category
+# and the check's allowable summary ever leave the system — response bodies
+# are never stored and therefore never quoted.
+CATEGORY_LABELS: dict[str, str] = {
+    FailureCategory.CONNECTION: "Connection error",
+    FailureCategory.TIMEOUT: "Response timeout",
+    FailureCategory.STATUS: "Unexpected HTTP status",
+    FailureCategory.CONTENT: "Content check failed",
+    FailureCategory.UNVERIFIED: "Content unverified",
+}
+
+
+def category_label(category: str | None) -> str:
+    if category is None:
+        return "Check failed"
+    return CATEGORY_LABELS.get(category, "Check failed")
+
+
+# Standalone sentences for failures whose check carried no detailed message.
+CATEGORY_FALLBACK_REASONS: dict[str, str] = {
+    FailureCategory.CONNECTION: "the target could not be reached",
+    FailureCategory.TIMEOUT: "the target did not respond in time",
+    FailureCategory.STATUS: "the response used an unexpected HTTP status",
+    FailureCategory.CONTENT: "the response body did not match the content rule",
+    FailureCategory.UNVERIFIED: "the response could not be verified within the read limit",
+}
 
 
 @dataclass(slots=True)
@@ -43,12 +71,25 @@ class Transition:
     incident_resolved: Incident | None = None
 
 
-def open_incident_reason(result: CheckResult) -> str:
+def failure_summary(result: CheckResult) -> str:
+    """The one line an incident or alert is allowed to show.
+
+    It is the check's already-sanitized ``error`` (a category-level message,
+    never a body excerpt) with the category as a prefix so connectivity and
+    business-response failures read differently at a glance. When the error
+    already begins with the label it is used as-is, avoiding
+    "Content check failed: Content check failed: …".
+    """
+    label = category_label(result.failure_category)
     if result.error:
-        return result.error
+        if result.error.startswith(label):
+            return result.error[:255]
+        return f"{label}: {result.error}"[:255]
+    if result.failure_category in CATEGORY_FALLBACK_REASONS:
+        return f"{label}: {CATEGORY_FALLBACK_REASONS[result.failure_category]}"
     if result.status_code is not None:
-        return f"Unexpected status {result.status_code}"
-    return "Check failed"
+        return f"{label}: status {result.status_code}"
+    return label
 
 
 def record_check(
@@ -59,6 +100,7 @@ def record_check(
     check = MonitorCheck(
         monitor_id=monitor.id,
         outcome=str(result.outcome),
+        failure_category=result.failure_category,
         status_code=result.status_code,
         response_ms=result.response_ms,
         error=result.error,
@@ -93,11 +135,13 @@ def record_check(
         monitor.status = MonitorStatus.DOWN if reached else MonitorStatus.DEGRADED
 
         if reached and open_incident is None:
+            summary = failure_summary(result)
             incident = Incident(
                 monitor_id=monitor.id,
                 user_id=monitor.user_id,
                 status=IncidentStatus.OPEN,
-                reason=open_incident_reason(result),
+                reason=summary,
+                failure_category=result.failure_category,
                 failure_count=monitor.consecutive_failures,
                 started_at=now,
                 timeline=[
@@ -106,7 +150,7 @@ def record_check(
                         "detected",
                         f"{monitor.name} is unavailable after "
                         f"{monitor.consecutive_failures} consecutive failed checks "
-                        f"({open_incident_reason(result)})",
+                        f"({summary})",
                     )
                 ],
             )
@@ -118,7 +162,7 @@ def record_check(
             open_incident.failure_count = monitor.consecutive_failures
             open_incident.timeline = _append(
                 open_incident.timeline,
-                _entry(now, "failing", f"Check failed: {open_incident_reason(result)}"),
+                _entry(now, "failing", f"Check failed: {failure_summary(result)}"),
             )
 
     transition.new_status = monitor.status

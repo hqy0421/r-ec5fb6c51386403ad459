@@ -158,6 +158,7 @@ class MonitorScheduler:
                             timeout_seconds=float(monitor.timeout_seconds),
                             expected_status=monitor.expected_status,
                             degraded_ms=monitor.degraded_ms,
+                            content_condition=monitor.content_condition,
                         ),
                     )
                 )
@@ -229,6 +230,7 @@ async def run_manual_check(db: Session, monitor: Monitor):
         timeout_seconds=float(monitor.timeout_seconds),
         expected_status=monitor.expected_status,
         degraded_ms=monitor.degraded_ms,
+        content_condition=monitor.content_condition,
     )
     result = await run_check(target)
     check, transition = incident_engine.record_check(db, monitor, result, manual=True)

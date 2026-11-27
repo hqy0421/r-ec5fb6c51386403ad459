@@ -50,6 +50,10 @@ class Monitor(Base, TimestampMixin):
     failure_threshold: Mapped[int] = mapped_column(Integer, default=3)
     degraded_ms: Mapped[int] = mapped_column(Integer, default=1500)
 
+    # Optional body expectation: {"match": "contains"|"absent", "text": str}.
+    # Null means "status only" — the historical behavior of every monitor.
+    content_condition: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     status: Mapped[str] = mapped_column(String(16), default=MonitorStatus.PENDING, index=True)
 

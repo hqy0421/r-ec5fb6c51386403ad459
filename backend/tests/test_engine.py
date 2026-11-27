@@ -32,7 +32,7 @@ async def test_an_unexpected_status_is_down_with_a_reason() -> None:
     result = await run_check(CheckTarget(url=f"{DEMO_BASE}/demo/error"))
     assert result.outcome == CheckOutcome.DOWN
     assert result.status_code == 500
-    assert "Expected 200, got 500" in (result.error or "")
+    assert "expected 200, got 500" in (result.error or "")
 
 
 async def test_a_timeout_is_reported_as_a_timeout() -> None:

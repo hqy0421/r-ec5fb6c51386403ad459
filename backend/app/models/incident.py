@@ -35,6 +35,9 @@ class Incident(Base):
 
     status: Mapped[str] = mapped_column(String(16), default=IncidentStatus.OPEN)
     reason: Mapped[str] = mapped_column(String(255))
+    # Category of the failure that opened the incident (see FailureCategory);
+    # null for incidents created before content/category tracking existed.
+    failure_category: Mapped[str | None] = mapped_column(String(16), default=None)
     failure_count: Mapped[int] = mapped_column(Integer, default=0)
 
     started_at: Mapped[datetime] = mapped_column(

@@ -190,6 +190,7 @@ def public_status(
                 service=name,
                 status=incident.status,
                 reason=incident.reason,
+                failure_category=incident.failure_category,
                 started_at=incident.started_at,
                 resolved_at=incident.resolved_at,
                 duration_seconds=incident.duration_seconds,
